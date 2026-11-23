@@ -52,9 +52,10 @@ VulkanShaderPlayground/
 | ImmediateSubmit | `vk/ImmediateSubmit.*` | Record → submit → wait, for one-off uploads | 2.3 |
 | Buffer | `vk/Buffer.*` | VMA-backed buffers, `createGpuBuffer` staging upload | 2.3 |
 | Vertex | `renderer/Vertex.h` | The project's one vertex layout + its pipeline descriptions | 2.3 |
-| Descriptors | `vk/Descriptors.*` | Set layout builder, descriptor pool/allocator, writer | 3.2 |
-| Image | `vk/Image.*` | VMA-backed images + views (depth, textures) | 3.3, 6.1 |
-| Input, Camera | `core/Input.*`, `scene/Camera.*` | Mouse/keyboard state; orbit camera | 3.4 |
+| Descriptors | `vk/Descriptors.*` | `DescriptorLayoutBuilder`, pool, allocate, `writeUniformBuffer` | 3.2 |
+| ShaderTypes | `renderer/ShaderTypes.h` | C++ mirrors of `FrameUBO` and `MeshPushConstants` (byte-exact, `static_assert`ed) | 3.2 |
+| Image | `vk/Image.*` | VMA-backed images + views (depth now, textures in 6.1) | 3.3, 6.1 |
+| Input, Camera | `core/Input.*`, `scene/Camera.*` | Per-frame mouse delta/buttons/wheel; `OrbitCamera` (orbit, pan, zoom) | 3.4 |
 | ImGuiLayer, PlaygroundUI | `ui/*` | ImGui setup + all panels | 4.1–4.2 |
 | MeshData, GpuMesh | `scene/MeshData.h`, `renderer/GpuMesh.*` | CPU geometry vs GPU buffers | 5.1 |
 | Primitives | `scene/Primitives.*` | Plane, cube, sphere, cylinder, torus generators | 5.2 |

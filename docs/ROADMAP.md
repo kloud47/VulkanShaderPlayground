@@ -124,12 +124,15 @@ Vulkan plumbing comes as tested code; **you write every shader**.
 (black, red, green and yellow corners), plus your own checkerboard and circle shaders.
 
 ## Phase 3 — Going 3D
-- [ ] 3.1 3D math for graphics: vectors, matrices, model/view/projection, Vulkan clip space, GLM
-- [ ] 3.2 Push constants, uniform buffers & descriptor sets (per-frame data in set 0)
-- [ ] 3.3 The depth buffer
-- [ ] 3.4 Input handling & an orbit camera
+**Goal:** a real 3D scene: camera, perspective, depth, and per-frame data every shader can read.
 
-**Checkpoint:** a spinning, depth-correct cube you orbit, pan and zoom with the mouse.
+- [ ] [3.1 3D math for graphics: model, view, projection](lessons/03-going-3d/3.1-3d-math-mvp.md): vectors, spaces, matrices, GLM, Vulkan clip space, MVP push constant
+- [ ] [3.2 Uniform buffers & descriptor sets](lessons/03-going-3d/3.2-uniform-buffers-descriptors.md): FrameUBO in set 0, std140, model matrix push constant, `mesh.vert`/`mesh.frag`
+- [ ] [3.3 The depth buffer (and your first cube)](lessons/03-going-3d/3.3-depth-buffer.md): depth image, depth test, back-face culling, 24-vertex cube
+- [ ] [3.4 Input & an orbit camera](lessons/03-going-3d/3.4-input-orbit-camera.md): mouse input, orbit/pan/zoom, first lighting shaders (Lambert, rim)
+
+**Checkpoint:** a spinning, depth-correct cube you orbit, pan and zoom with the mouse, lit by
+your own Lambert shader.
 
 ## Phase 4 — Debug UI with Dear ImGui
 - [ ] 4.1 Integrating ImGui with dynamic rendering (and sRGB gotchas)
