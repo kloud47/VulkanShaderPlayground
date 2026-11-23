@@ -8,6 +8,9 @@
 #include "core/Window.h"
 #include "core/log.h"
 
+#include "renderer/Vertex.h"
+
+
 #include <cmath>
 
 void vsp::Renderer::init(VulkanContext& ctx, Window& window)
@@ -18,7 +21,9 @@ void vsp::Renderer::init(VulkanContext& ctx, Window& window)
 	const auto fb = window.framebufferExtent();
 	m_swapchain.init(ctx, { fb.width, fb.height }, m_vsync);
 	createFrames();
+	m_immediate.init(ctx);
 	createPipelines();
+	createQuad();
 }
 
 void vsp::Renderer::shutdown()
@@ -26,7 +31,9 @@ void vsp::Renderer::shutdown()
 	if (m_ctx == nullptr) return;
 
 	vkDeviceWaitIdle(m_ctx->device());   // never destroy things the GPU is still using
+	destroyQuad();
 	destroyPipelines();
+	m_immediate.shutdown();
 	destroyFrames();
 	m_swapchain.shutdown();
 	m_ctx = nullptr;
@@ -76,6 +83,7 @@ void vsp::Renderer::recreateSwapchain()
 
 	const auto fb = m_window->framebufferExtent();
 	m_swapchain.recreate({ fb.width, fb.height }, m_vsync);   // waits idle internally
+	m_logUntil = m_frameNumber + 8;   // DEBUG: log the next 8 frames after a recreate
 }
 
 // ======================================================================== the frame
@@ -103,6 +111,11 @@ void vsp::Renderer::drawFrame(double timeSeconds)
 	}
 	if (acquire != VK_SUBOPTIMAL_KHR)				// SUBOPTIMAL: still usable, carry on
 		VK_CHECK(acquire);
+
+	if (m_frameNumber < m_logUntil)
+	{
+		log::info(" frame #{:<3} | frame slot (m_frameIndex) = {} | swapchain image (imageIndex) = {} ", m_frameNumber, m_frameIndex, imageIndex);
+	}
 
 	// 3. Only now that we will definitely submit: reset fence and command pool
 	VK_CHECK(vkResetFences(device, 1, &frame.inFlight));
@@ -160,6 +173,7 @@ void vsp::Renderer::drawFrame(double timeSeconds)
 
 	// 8. Next slot
 	m_frameIndex = (m_frameIndex + 1) % kMaxFramesInFlight;
+	++m_frameNumber;
 }
 
 void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, double timeSeconds)
@@ -213,8 +227,15 @@ void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, dou
 	VkRect2D scissor{ { 0, 0 }, extent };
 	vkCmdSetScissor(cmd, 0, 1, &scissor);
 
-	// 3 vertices, 1 instance. The vertex shader runs 3 times with gl_VertexIndex = 0, 1, 2.
-	vkCmdDraw(cmd, 3, 1, 0, 0);
+	//////////////////////////////////////////////////////////////////////////////////////////
+	// Where the vertices and indices come from
+	VkDeviceSize offset = 0;
+	vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffer.buffer, &offset);   // binding 0
+	vkCmdBindIndexBuffer(cmd, m_indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
+
+	// 6 indices = 2 triangles, built from only 4 vertices
+	vkCmdDrawIndexed(cmd, m_indexCount, 1, 0, 0, 0);
+
 
 
 	vkCmdEndRendering(cmd);  //----------------------------------------------------------------------------------------
@@ -237,13 +258,17 @@ void vsp::Renderer::createPipelines()
 	VkPipelineLayoutCreateInfo pipelineLayoutInfo{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 	VK_CHECK(vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &m_pipelineLayout));
 
-	VkShaderModule vert = vkutil::loadShaderModule(device, vkutil::shaderPath("triangle.vert"));
-	VkShaderModule frag = vkutil::loadShaderModule(device, vkutil::shaderPath("triangle.frag"));
+	VkShaderModule vert = vkutil::loadShaderModule(device, vkutil::shaderPath("quad.vert"));
+	VkShaderModule frag = vkutil::loadShaderModule(device, vkutil::shaderPath("quad.frag"));
+
+	const VkVertexInputBindingDescription binding = vertexBinding();
+	const auto                            attributes = vertexAttributes();
 
 	// a Builder pattern with a fluent interface (method chaining), used on a temporary object.
 	m_trianglePipeline = PipelineBuilder{}
 		.shaders(vert, frag)
 		.colorFormat(m_swapchain.format())
+		.vertexInput({ &binding, 1 }, attributes)
 		.build(device, m_pipelineLayout);
 
 	// The pipeline has its own compiled copy of the code: the modules can go now
@@ -258,4 +283,36 @@ void vsp::Renderer::destroyPipelines()
 	vkDestroyPipelineLayout(device, m_pipelineLayout, nullptr);
 	m_trianglePipeline = VK_NULL_HANDLE;
 	m_pipelineLayout = VK_NULL_HANDLE;
+}
+
+void vsp::Renderer::createQuad()
+{
+	// 4 corners in Vulkan clip space (y points DOWN). UV (0,0) = top-left, as textures expect.
+	//
+	//   v0 (-0.5,-0.5) ---- v1 ( 0.5,-0.5)
+	//        |          ╲         |
+	//   v3 (-0.5, 0.5) ---- v2 ( 0.5, 0.5)
+	//
+	const glm::vec3 n{ 0.0f, 0.0f, 1.0f };            // facing the viewer (used from Phase 5 on)
+	const glm::vec4 t{ 1.0f, 0.0f, 0.0f, 1.0f };      // along +u (normal mapping, Phase 8)
+	const Vertex vertices[] = {
+		{ { -0.5f, -0.5f, 0.0f }, n,{ 0.0f, 0.0f }, t },   // v0 top-left
+		{ { 0.5f, -0.5f, 0.0f }, n,{ 1.0f, 0.0f }, t },   // v1 top-right
+		{ { 0.5f,  0.5f, 0.0f }, n,{ 1.0f, 1.0f }, t },   // v2 bottom-right
+		{ { -0.5f,  0.5f, 0.0f }, n,{ 0.0f, 1.0f }, t },   // v3 bottom-left
+	};
+	const uint32_t indices[] = { 0, 1, 2,   2, 3, 0 };    // two triangles sharing the v0-v2 edge
+
+	m_vertexBuffer = createGpuBuffer(*m_ctx, m_immediate, vertices, sizeof(vertices),
+		VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+	m_indexBuffer = createGpuBuffer(*m_ctx, m_immediate, indices, sizeof(indices),
+		VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+	m_indexCount = 6;
+}
+
+void vsp::Renderer::destroyQuad()
+{
+	destroyBuffer(m_ctx->allocator(), m_indexBuffer);
+	destroyBuffer(m_ctx->allocator(), m_vertexBuffer);
+	m_indexCount = 0;
 }

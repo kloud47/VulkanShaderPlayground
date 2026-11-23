@@ -53,7 +53,6 @@ namespace vsp {
 		vertexInput.pVertexAttributeDescriptions = m_attributes.data();
 
 		// 3. Input assembly: how vertices are grouped (every 3 = one triangle)
-		// 3. Input assembly: how vertices are grouped (every 3 = one triangle)
 		VkPipelineInputAssemblyStateCreateInfo inputAssembly{ VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
 		inputAssembly.topology = m_topology;
 		inputAssembly.primitiveRestartEnable = VK_FALSE;		// If you are using TRIANGLE_STRIP or LINE_STRIP, you could turn this on:
@@ -86,7 +85,6 @@ namespace vsp {
 		blend.attachmentCount = 1;
 		blend.pAttachments = &blendAttachment;
 
-		// 9. Dynamic state: set with vkCmdSetViewport/Scissor while recording, so a resize needs no new pipeline
 		// 9. Dynamic state: set with vkCmdSetViewport/Scissor while recording, so a resize needs no new pipeline
 		const VkDynamicState dynamicStates[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
 		VkPipelineDynamicStateCreateInfo dynamic{ VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO };

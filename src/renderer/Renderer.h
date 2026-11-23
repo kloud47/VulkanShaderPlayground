@@ -4,6 +4,9 @@
 
 #include <vulkan/vulkan.h>
 
+#include "vk/Buffer.h"
+#include "vk/ImmediateSubmit.h"
+
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -44,6 +47,9 @@ namespace vsp {
 		void createPipelines();
 		void destroyPipelines();
 
+		void createQuad();
+		void destroyQuad();
+
 
 		VulkanContext*			m_ctx		= nullptr;
 		Window*					m_window	= nullptr;
@@ -53,6 +59,15 @@ namespace vsp {
 		bool					m_vsync = true;
 		VkPipelineLayout		m_pipelineLayout = VK_NULL_HANDLE;   // what resources shaders get (nothing yet)
 		VkPipeline				m_trianglePipeline = VK_NULL_HANDLE;
+
+		ImmediateSubmit			m_immediate;
+		AllocatedBuffer			m_vertexBuffer;
+		AllocatedBuffer			m_indexBuffer;
+		uint32_t				m_indexCount = 0;
+
+		// -------------------------------------------------------------------------------------------------------------
+		uint64_t				m_frameNumber = 0;   // DEBUG: total frames drawn
+		uint64_t				m_logUntil = 12;  // DEBUG: log frames while m_frameNumber < this
 	};
 
 }

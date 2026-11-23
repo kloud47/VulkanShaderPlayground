@@ -34,7 +34,7 @@ namespace {
 		return VK_PRESENT_MODE_FIFO_KHR;
 	}
 	// If the surface dictates a size, we must use it. Otherwise clamp the window's size.
-	VkExtent2D         chooseExtent(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D framebuffer)
+	VkExtent2D      chooseExtent(const VkSurfaceCapabilitiesKHR& caps, VkExtent2D framebuffer)
 	{
 		if (caps.currentExtent.width != UINT32_MAX) return caps.currentExtent;
 		return {
@@ -116,8 +116,8 @@ void Swapchain::create(VkExtent2D framebufferExtent, bool vsync, VkSwapchainKHR 
 	swapchainInfo.imageArrayLayers  = 1;
 	swapchainInfo.imageUsage		= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	swapchainInfo.imageSharingMode  = VK_SHARING_MODE_EXCLUSIVE;
-	swapchainInfo.preTransform		= caps.currentTransform;
-	swapchainInfo.compositeAlpha	= VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	swapchainInfo.preTransform		= caps.currentTransform;  // All Transformtions are applied before:
+	swapchainInfo.compositeAlpha	= VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;  // 
 	swapchainInfo.presentMode		= m_presentMode;
 	swapchainInfo.clipped			= VK_TRUE;
 	swapchainInfo.oldSwapchain		= oldSwapchain;
