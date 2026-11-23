@@ -233,6 +233,9 @@ void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, dou
 	vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffer.buffer, &offset);   // binding 0
 	vkCmdBindIndexBuffer(cmd, m_indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
 
+	const float time = static_cast<float>(timeSeconds);
+	vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float), &time);
+
 	// 6 indices = 2 triangles, built from only 4 vertices
 	vkCmdDrawIndexed(cmd, m_indexCount, 1, 0, 0, 0);
 
@@ -253,9 +256,17 @@ void vsp::Renderer::createPipelines()
 {
 	VkDevice device = m_ctx->device();
 
+
+	VkPushConstantRange pushRange{};
+	pushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+	pushRange.offset = 0;
+	pushRange.size = sizeof(float);
+
 	// Pipeline layout = the list of resources the shaders can access. Empty for now:
 	// push constants and descriptor sets
 	VkPipelineLayoutCreateInfo pipelineLayoutInfo{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+	pipelineLayoutInfo.pushConstantRangeCount = 1;
+	pipelineLayoutInfo.pPushConstantRanges = &pushRange;
 	VK_CHECK(vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &m_pipelineLayout));
 
 	VkShaderModule vert = vkutil::loadShaderModule(device, vkutil::shaderPath("quad.vert"));
