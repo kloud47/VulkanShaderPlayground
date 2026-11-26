@@ -270,7 +270,7 @@ void vsp::Renderer::createPipelines()
 	VK_CHECK(vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &m_pipelineLayout));
 
 	VkShaderModule vert = vkutil::loadShaderModule(device, vkutil::shaderPath("quad.vert"));
-	VkShaderModule frag = vkutil::loadShaderModule(device, vkutil::shaderPath("quad.frag"));
+	VkShaderModule frag = vkutil::loadShaderModule(device, vkutil::shaderPath("RM_raySphere.frag"));
 
 	const VkVertexInputBindingDescription binding = vertexBinding();
 	const auto                            attributes = vertexAttributes();
