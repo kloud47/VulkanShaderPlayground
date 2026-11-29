@@ -22,7 +22,7 @@ namespace vsp {
 	{
 		VkVertexInputBindingDescription binding{};
 		binding.binding = 0;
-		binding.stride = sizeof(Vertex);               // bytes from one vertex to the next (48)
+		binding.stride = sizeof(Vertex);				  // bytes from one vertex to the next (48)
 		binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;  // advance once per vertex (not per instance)
 		return binding;
 	}

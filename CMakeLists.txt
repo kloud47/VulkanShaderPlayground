@@ -16,7 +16,7 @@ find_package(VulkanMemoryAllocator CONFIG REQUIRED)     # from vcpkg
 # GLOB is convenient for a learning project: new files are picked up on the next
 # build. (Big projects list files explicitly for reproducibility.)
 file(GLOB_RECURSE VSP_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
-add_executable(VulkanShaderPlayground ${VSP_SOURCES})
+add_executable(VulkanShaderPlayground ${VSP_SOURCES} "src/vk/Descriptor.h" "src/vk/Descriptor.cpp"  "src/renderer/ShaderTypes.h" "src/vk/Image.h")
 
 target_include_directories(VulkanShaderPlayground PRIVATE src)
 
@@ -50,7 +50,7 @@ foreach(SHADER ${VSP_SHADER_SOURCES})
     list(APPEND VSP_SPIRV_FILES ${SPIRV})
 endforeach()
 
-add_custom_target(VspShaders DEPENDS ${VSP_SPIRV_FILES} SOURCES ${VSP_SHADER_SOURCES})
+add_custom_target(VspShaders DEPENDS ${VSP_SPIRV_FILES} SOURCES ${VSP_SHADER_SOURCES} "src/vk/Descriptor.h" "src/vk/Descriptor.cpp"  "src/renderer/ShaderTypes.h" "src/vk/Image.h")
 add_dependencies(VulkanShaderPlayground VspShaders)   # shaders are (re)compiled before the exe
 
 target_compile_definitions(VulkanShaderPlayground PRIVATE

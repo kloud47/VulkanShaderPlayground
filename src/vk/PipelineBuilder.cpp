@@ -22,6 +22,16 @@ namespace vsp {
 	PipelineBuilder& PipelineBuilder::polygonMode(VkPolygonMode mode) { m_polygonMode = mode;   return *this; }
 	PipelineBuilder& PipelineBuilder::colorFormat(VkFormat format) { m_colorFormat = format; return *this; }
 
+	PipelineBuilder& PipelineBuilder::depthFormat(VkFormat format) { m_depthFormat = format; return *this; }
+
+	PipelineBuilder& PipelineBuilder::depthTest(bool test, bool write, VkCompareOp compare)
+	{
+		m_depthTest = test;
+		m_depthWrite = write;
+		m_depthCompare = compare;
+		return *this;
+	}
+
 	PipelineBuilder& PipelineBuilder::cullMode(VkCullModeFlags cull, VkFrontFace frontFace)
 	{
 		m_cullMode = cull;
@@ -75,6 +85,12 @@ namespace vsp {
 
 		// 7. Depth/stencil: off for now (lesson 3.3)
 		VkPipelineDepthStencilStateCreateInfo depthStencil{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
+		depthStencil.depthTestEnable = m_depthTest ? VK_TRUE : VK_FALSE;   // compare against the depth buffer?
+		depthStencil.depthWriteEnable = m_depthWrite ? VK_TRUE : VK_FALSE;   // store this fragment's depth if it passes?
+		depthStencil.depthCompareOp = m_depthCompare;                      // LESS: closer than what's there -> pass
+		depthStencil.minDepthBounds = 0.0f;
+		depthStencil.maxDepthBounds = 1.0f;
+
 
 		// 8. Color blending: no blending, write all four channels
 		VkPipelineColorBlendAttachmentState blendAttachment{};
@@ -95,6 +111,7 @@ namespace vsp {
 		VkPipelineRenderingCreateInfo rendering{ VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
 		rendering.colorAttachmentCount = 1;
 		rendering.pColorAttachmentFormats = &m_colorFormat;
+		rendering.depthAttachmentFormat = m_depthFormat;
 
 		VkGraphicsPipelineCreateInfo info{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
 		info.pNext = &rendering;          // no VkRenderPass: this replaces it

@@ -5,13 +5,28 @@
 #include "vk/VkUtils.h"
 #include "vk/ShaderModule.h"
 #include "vk/PipelineBuilder.h"
+#include "vk/Descriptor.h"
 #include "core/Window.h"
 #include "core/log.h"
 
 #include "renderer/Vertex.h"
-
+#include "renderer/ShaderTypes.h"
 
 #include <cmath>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>		// glm::rotate, glm::lookAt, glm::perspective
+
+
+namespace {
+	// Must match the push_constant block in the shaders, byte for byte
+	struct PushConstants {
+		glm::mat4 mvp;    // bytes 0-63:  projection * view * model
+		float     time;   // bytes 64-67: seconds since start
+	};
+	static_assert(sizeof(PushConstants) == 68, "PushConstants must match the GLSL block"); // Runs at compile time for the Check:
+}
+
 
 void vsp::Renderer::init(VulkanContext& ctx, Window& window)
 {
@@ -20,10 +35,12 @@ void vsp::Renderer::init(VulkanContext& ctx, Window& window)
 
 	const auto fb = window.framebufferExtent();
 	m_swapchain.init(ctx, { fb.width, fb.height }, m_vsync);
+	createDepth();
 	createFrames();
 	m_immediate.init(ctx);
+	createDescriptors();
 	createPipelines();
-	createQuad();
+	createCube();
 }
 
 void vsp::Renderer::shutdown()
@@ -31,10 +48,12 @@ void vsp::Renderer::shutdown()
 	if (m_ctx == nullptr) return;
 
 	vkDeviceWaitIdle(m_ctx->device());   // never destroy things the GPU is still using
-	destroyQuad();
+	destroyCube();
 	destroyPipelines();
+	destroyDescriptors();
 	m_immediate.shutdown();
 	destroyFrames();
+	destroyDepth();
 	m_swapchain.shutdown();
 	m_ctx = nullptr;
 }
@@ -86,6 +105,68 @@ void vsp::Renderer::recreateSwapchain()
 	m_logUntil = m_frameNumber + 8;   // DEBUG: log the next 8 frames after a recreate
 }
 
+void vsp::Renderer::createDescriptors()
+{
+	VkDevice device = m_ctx->device();
+
+	// 1. The LAYOUT of set 0: one uniform buffer at binding 0, readable by both shader stages
+	m_frameSetLayout = DescriptorLayoutBuilder{}
+		.add(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
+		.build(device);
+
+	// 2. A POOL big enough for one set per frame in flight
+	const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kMaxFramesInFlight } };
+	m_descriptorPool = vkutil::createDescriptorPool(device, kMaxFramesInFlight, sizes);
+
+	// 3. Per frame in flight: a CPU-writable uniform buffer + a set that points at it
+	for (FrameData& f : m_frames) {
+		f.frameUBO = createBuffer(m_ctx->allocator(), sizeof(FrameUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+			VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
+		f.frameSet = vkutil::allocateDescriptorSet(device, m_descriptorPool, m_frameSetLayout);
+		vkutil::writeUniformBuffer(device, f.frameSet, 0, f.frameUBO.buffer, sizeof(FrameUBO));
+	}
+
+}
+
+void vsp::Renderer::destroyDescriptors()
+{
+	VkDevice device = m_ctx->device();
+	for (FrameData& f : m_frames) {
+		destroyBuffer(m_ctx->allocator(), f.frameUBO);
+		f.frameSet = VK_NULL_HANDLE;                              // freed together with the pool
+	}
+	vkDestroyDescriptorPool(device, m_descriptorPool, nullptr);
+	vkDestroyDescriptorSetLayout(device, m_frameSetLayout, nullptr);
+	m_descriptorPool = VK_NULL_HANDLE;
+	m_frameSetLayout = VK_NULL_HANDLE;
+}
+
+void vsp::Renderer::updateFrameUBO(FrameData& frame, double timeSeconds)
+{
+	const VkExtent2D extent = m_swapchain.extent();
+	const float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height);
+	const float time = static_cast<float>(timeSeconds);
+
+	// A fixed camera for now (the orbit camera arrives in 3.4)
+	const glm::vec3 eye(0.0f, 0.0f, 2.5f);
+
+	FrameUBO ubo{};
+	ubo.view = glm::lookAt(eye, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	ubo.proj = glm::perspective(glm::radians(60.0f), aspect, 0.1f, 100.0f);
+	ubo.proj[1][1] *= -1.0f;                                       // Vulkan clip-space Y points down
+	ubo.viewProj = ubo.proj * ubo.view;
+	ubo.cameraPos = glm::vec4(eye, 1.0f);
+	ubo.resolution = glm::vec2(static_cast<float>(extent.width), static_cast<float>(extent.height));
+	ubo.time = time;
+	ubo.deltaTime = static_cast<float>(timeSeconds - m_lastTime);
+	m_lastTime = timeSeconds;
+
+	// The buffer is persistently mapped: just copy. Flush in case the memory isn't HOST_COHERENT
+	// (VMA makes this a no-op when it is).
+	std::memcpy(frame.frameUBO.info.pMappedData, &ubo, sizeof(ubo));
+	VK_CHECK(vmaFlushAllocation(m_ctx->allocator(), frame.frameUBO.allocation, 0, VK_WHOLE_SIZE));
+}
+
 // ======================================================================== the frame
 
 
@@ -121,8 +202,12 @@ void vsp::Renderer::drawFrame(double timeSeconds)
 	VK_CHECK(vkResetFences(device, 1, &frame.inFlight));
 	VK_CHECK(vkResetCommandPool(device, frame.commandPool, 0));
 
+	// 3b. The GPU is done with this slot (fence), so its FrameUBO can be overwritten now
+	updateFrameUBO(frame, timeSeconds);
+
+
 	// 4. Record this frame's commands
-	recordCommands(frame.commandBuffer, imageIndex, timeSeconds);
+	recordCommands(frame.commandBuffer, imageIndex, timeSeconds, frame.frameSet);
 
 	// 5. Submit: wait for the image to be free, signal when rendering is done
 	VkSemaphoreSubmitInfo waitInfo{ VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO };
@@ -176,7 +261,7 @@ void vsp::Renderer::drawFrame(double timeSeconds)
 	++m_frameNumber;
 }
 
-void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, double timeSeconds)
+void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, double timeSeconds, VkDescriptorSet frameSet)
 {
 	VkCommandBufferBeginInfo beginInfo{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
 	beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;   // re-recorded every frame
@@ -189,6 +274,15 @@ void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, dou
 		VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 		VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE,
 		VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+	// Depth image transition
+	vkutil::transitionImage(cmd, m_depthImage.image,
+		VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+		VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+		VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+		VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+		VK_IMAGE_ASPECT_DEPTH_BIT);
 
 	// Animated clear color: three sine waves 120 degrees apart, kept dim
 	const float t = static_cast<float>(timeSeconds);
@@ -204,17 +298,24 @@ void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, dou
 	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	color.clearValue.color = { { r, g, b, 1.0f } };
 
+	VkRenderingAttachmentInfo depth{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
+	depth.imageView = m_depthImage.view;
+	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	depth.clearValue.depthStencil = { 1.0f, 0 };
+
 	VkRenderingInfo renderingInfo{ VK_STRUCTURE_TYPE_RENDERING_INFO };
 	renderingInfo.renderArea = { { 0, 0 }, m_swapchain.extent() };
 	renderingInfo.layerCount = 1;
 	renderingInfo.colorAttachmentCount = 1;
 	renderingInfo.pColorAttachments = &color;
+	renderingInfo.pDepthAttachment = &depth;
 
 	vkCmdBeginRendering(cmd, &renderingInfo); //----------------------------------------------------------------------------------------
-	// Phase 2: draw calls go here
 
 	// Which pipeline (shaders + fixed settings) to draw with
-	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_trianglePipeline);
+	vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshPipeline);
 
 	// Dynamic state: cover the whole swapchain image (changes on resize, so set every frame)
 	const VkExtent2D extent = m_swapchain.extent();
@@ -233,12 +334,23 @@ void vsp::Renderer::recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, dou
 	vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffer.buffer, &offset);   // binding 0
 	vkCmdBindIndexBuffer(cmd, m_indexBuffer.buffer, 0, VK_INDEX_TYPE_UINT32);
 
-	const float time = static_cast<float>(timeSeconds);
-	vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(float), &time);
+	///////////////( Model, View, Projection )///////////////////////////////////////////////////////////////////////////
+		// ---- per-frame data comes from the FrameUBO (set 0), per-draw data from a push constant
+	vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout,
+		0, 1, &frameSet,      // first set = 0, one set
+		0, nullptr);          // no dynamic offsets
+
+	// MODEL: object -> world. Spin around the world Y axis (up).
+	MeshPushConstants push{};
+	const float spin = static_cast<float>(timeSeconds);
+	push.model = glm::rotate(glm::mat4(1.0f), spin * 0.7f, glm::vec3(0.0f, 1.0f, 0.0f))    // around Y...
+		* glm::rotate(glm::mat4(1.0f), spin * 0.4f, glm::vec3(1.0f, 0.0f, 0.0f));   // ...then around X
+
+	vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(MeshPushConstants), &push);
+
 
 	// 6 indices = 2 triangles, built from only 4 vertices
 	vkCmdDrawIndexed(cmd, m_indexCount, 1, 0, 0, 0);
-
 
 
 	vkCmdEndRendering(cmd);  //----------------------------------------------------------------------------------------
@@ -258,28 +370,33 @@ void vsp::Renderer::createPipelines()
 
 
 	VkPushConstantRange pushRange{};
-	pushRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+	pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
 	pushRange.offset = 0;
-	pushRange.size = sizeof(float);
+	pushRange.size = sizeof(MeshPushConstants);
 
 	// Pipeline layout = the list of resources the shaders can access. Empty for now:
-	// push constants and descriptor sets
+	// push constants and descriptor 
 	VkPipelineLayoutCreateInfo pipelineLayoutInfo{ VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+	pipelineLayoutInfo.setLayoutCount = 1;                 // set 0 = the FrameUBO
+	pipelineLayoutInfo.pSetLayouts = &m_frameSetLayout;
 	pipelineLayoutInfo.pushConstantRangeCount = 1;
 	pipelineLayoutInfo.pPushConstantRanges = &pushRange;
 	VK_CHECK(vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &m_pipelineLayout));
 
-	VkShaderModule vert = vkutil::loadShaderModule(device, vkutil::shaderPath("quad.vert"));
-	VkShaderModule frag = vkutil::loadShaderModule(device, vkutil::shaderPath("RM_raySphere.frag"));
+	VkShaderModule vert = vkutil::loadShaderModule(device, vkutil::shaderPath("mesh.vert"));
+	VkShaderModule frag = vkutil::loadShaderModule(device, vkutil::shaderPath("mesh.frag"));
 
 	const VkVertexInputBindingDescription binding = vertexBinding();
 	const auto                            attributes = vertexAttributes();
 
 	// a Builder pattern with a fluent interface (method chaining), used on a temporary object.
-	m_trianglePipeline = PipelineBuilder{}
+	m_meshPipeline = PipelineBuilder{}
 		.shaders(vert, frag)
 		.colorFormat(m_swapchain.format())
 		.vertexInput({ &binding, 1 }, attributes)
+		.depthFormat(kDepthFormat)
+		.depthTest(true, true, VK_COMPARE_OP_LESS)
+		.cullMode(VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE)	// skip faces pointing away
 		.build(device, m_pipelineLayout);
 
 	// The pipeline has its own compiled copy of the code: the modules can go now
@@ -290,40 +407,67 @@ void vsp::Renderer::createPipelines()
 void vsp::Renderer::destroyPipelines()
 {
 	VkDevice device = m_ctx->device();
-	vkDestroyPipeline(device, m_trianglePipeline, nullptr);
+	vkDestroyPipeline(device, m_meshPipeline, nullptr);
 	vkDestroyPipelineLayout(device, m_pipelineLayout, nullptr);
-	m_trianglePipeline = VK_NULL_HANDLE;
+	m_meshPipeline = VK_NULL_HANDLE;
 	m_pipelineLayout = VK_NULL_HANDLE;
 }
 
-void vsp::Renderer::createQuad()
+void vsp::Renderer::createCube()
 {
-	// 4 corners in Vulkan clip space (y points DOWN). UV (0,0) = top-left, as textures expect.
+	// 6 faces x 4 corners = 24 vertices. Corners are NOT shared between faces, because each face
+	// needs its own normal and UVs (a corner touches 3 faces pointing 3 different ways).
 	//
-	//   v0 (-0.5,-0.5) ---- v1 ( 0.5,-0.5)
-	//        |          ╲         |
-	//   v3 (-0.5, 0.5) ---- v2 ( 0.5, 0.5)
-	//
-	const glm::vec3 n{ 0.0f, 0.0f, 1.0f };            // facing the viewer (used from Phase 5 on)
-	const glm::vec4 t{ 1.0f, 0.0f, 0.0f, 1.0f };      // along +u (normal mapping, Phase 8)
-	const Vertex vertices[] = {
-		{ { -0.5f, -0.5f, 0.0f }, n,{ 0.0f, 0.0f }, t },   // v0 top-left
-		{ { 0.5f, -0.5f, 0.0f }, n,{ 1.0f, 0.0f }, t },   // v1 top-right
-		{ { 0.5f,  0.5f, 0.0f }, n,{ 1.0f, 1.0f }, t },   // v2 bottom-right
-		{ { -0.5f,  0.5f, 0.0f }, n,{ 0.0f, 1.0f }, t },   // v3 bottom-left
+	// Each face is described by 3 directions:  n = outward normal,  r = "right" (+u),  up = "up" (-v)
+	// r x up = n, so the face is seen correctly from OUTSIDE.
+	struct Face { glm::vec3 n, r, up; };
+	const Face faces[6] = {
+		{ { 1, 0, 0 },{ 0, 0,-1 },{ 0, 1, 0 } },   // +X right
+		{ { -1, 0, 0 },{ 0, 0, 1 },{ 0, 1, 0 } },   // -X left
+		{ { 0, 1, 0 },{ 1, 0, 0 },{ 0, 0,-1 } },   // +Y top
+		{ { 0,-1, 0 },{ 1, 0, 0 },{ 0, 0, 1 } },   // -Y bottom
+		{ { 0, 0, 1 },{ 1, 0, 0 },{ 0, 1, 0 } },   // +Z front
+		{ { 0, 0,-1 },{ -1, 0, 0 },{ 0, 1, 0 } },   // -Z back
 	};
-	const uint32_t indices[] = { 0, 1, 2,   2, 3, 0 };    // two triangles sharing the v0-v2 edge
 
-	m_vertexBuffer = createGpuBuffer(*m_ctx, m_immediate, vertices, sizeof(vertices),
+	std::vector<Vertex>   vertices;
+	std::vector<uint32_t> indices;
+	for (const Face& f : faces) {
+		const uint32_t base = static_cast<uint32_t>(vertices.size());
+		const glm::vec4 tangent(f.r, 1.0f);
+		//                     position (cube from -0.5 to 0.5)        normal  uv
+		vertices.push_back({ 0.5f * (f.n - f.r + f.up), f.n,{ 0, 0 }, tangent });   // top-left
+		vertices.push_back({ 0.5f * (f.n + f.r + f.up), f.n,{ 1, 0 }, tangent });   // top-right
+		vertices.push_back({ 0.5f * (f.n + f.r - f.up), f.n,{ 1, 1 }, tangent });   // bottom-right
+		vertices.push_back({ 0.5f * (f.n - f.r - f.up), f.n,{ 0, 1 }, tangent });   // bottom-left
+
+		// Counter-clockwise when seen from outside: TL -> BL -> BR, then BR -> TR -> TL
+		const uint32_t faceIndices[6] = { 0, 3, 2,   2, 1, 0 };
+		for (uint32_t i : faceIndices)
+			indices.push_back(base + i);
+	}
+
+	m_vertexBuffer = createGpuBuffer(*m_ctx, m_immediate, vertices.data(), vertices.size() * sizeof(Vertex),
 		VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-	m_indexBuffer = createGpuBuffer(*m_ctx, m_immediate, indices, sizeof(indices),
+	m_indexBuffer = createGpuBuffer(*m_ctx, m_immediate, indices.data(), indices.size() * sizeof(uint32_t),
 		VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
-	m_indexCount = 6;
+	m_indexCount = static_cast<uint32_t>(indices.size());   // 36
 }
 
-void vsp::Renderer::destroyQuad()
+void vsp::Renderer::destroyCube()
 {
 	destroyBuffer(m_ctx->allocator(), m_indexBuffer);
 	destroyBuffer(m_ctx->allocator(), m_vertexBuffer);
 	m_indexCount = 0;
+}
+
+void vsp::Renderer::createDepth()
+{
+	m_depthImage = createImage(m_ctx->allocator(), m_ctx->device(), m_swapchain.extent(), kDepthFormat,
+		VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+}
+
+void vsp::Renderer::destroyDepth()
+{
+	destroyImage(m_ctx->allocator(), m_ctx->device(), m_depthImage);
 }

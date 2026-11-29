@@ -25,6 +25,9 @@ namespace vsp {
 		PipelineBuilder& polygonMode(VkPolygonMode mode);
 		PipelineBuilder& cullMode(VkCullModeFlags cull, VkFrontFace frontFace);
 		PipelineBuilder& colorFormat(VkFormat format);
+		PipelineBuilder& depthFormat(VkFormat format);                              // 3.3
+		PipelineBuilder& depthTest(bool test, bool write, VkCompareOp compare);    // 3.3
+
 
 		VkPipeline build(VkDevice device, VkPipelineLayout layout) const;
 
@@ -38,6 +41,12 @@ namespace vsp {
 		VkCullModeFlags     m_cullMode = VK_CULL_MODE_NONE;
 		VkFrontFace         m_frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
 		VkFormat            m_colorFormat = VK_FORMAT_UNDEFINED;
+
+		VkFormat            m_depthFormat = VK_FORMAT_UNDEFINED;   // UNDEFINED = no depth attachment
+		bool                m_depthTest = false;
+		bool                m_depthWrite = false;
+		VkCompareOp         m_depthCompare = VK_COMPARE_OP_LESS;  // Depth Compare operation
+
 	};
 
 }
