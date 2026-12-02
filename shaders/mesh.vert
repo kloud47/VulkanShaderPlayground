@@ -24,6 +24,7 @@ layout(location = 3) in vec4 inTangent;
 
 layout(location = 0) out vec3 vNormal;   // world-space normal
 layout(location = 1) out vec2 vUV;
+layout(location = 2) out vec3 vWorldPos;   // world-space position (for view direction)
 
 void main()
 {
@@ -31,4 +32,5 @@ void main()
     gl_Position   = frame.viewProj * worldPos;          // world  -> clip
     vNormal       = mat3(pc.model) * inNormal;          // rotate the normal with the object
     vUV           = inUV;
+    vWorldPos     = worldPos.xyz;
 }

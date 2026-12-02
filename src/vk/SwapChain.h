@@ -25,6 +25,7 @@ public:
     VkFormat       format()     const { return m_format; }
     VkExtent2D     extent()     const { return m_extent; }
     uint32_t       imageCount() const { return static_cast<uint32_t>(m_images.size()); }
+    VkPresentModeKHR presentMode() const { return m_presentMode; }   // 4.2
     VkImage        image(uint32_t i) const { return m_images[i]; }
     VkImageView    view(uint32_t i)  const { return m_views[i]; }
     VkSemaphore    renderFinished(uint32_t i) const { return m_renderFinished[i]; }

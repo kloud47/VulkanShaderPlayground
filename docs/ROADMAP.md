@@ -135,8 +135,8 @@ Vulkan plumbing comes as tested code; **you write every shader**.
 your own Lambert shader.
 
 ## Phase 4 — Debug UI with Dear ImGui
-- [ ] 4.1 Integrating ImGui with dynamic rendering (and sRGB gotchas)
-- [ ] 4.2 Playground panels v1: stats, clear color, transform, camera, wireframe pipeline, vsync toggle
+- [ ] [4.1 Dear ImGui with dynamic rendering](lessons/04-debug-ui/4.1-imgui-dynamic-rendering.md): vcpkg imgui, `ImGuiLayer`, formats instead of a render pass, the sRGB gotcha, mouse capture
+- [ ] [4.2 Playground panels v1](lessons/04-debug-ui/4.2-playground-panels.md): stats, transform, camera, clear color, wireframe pipeline, vsync toggle, debug-view practice
 
 **Checkpoint:** tweak the object and camera live from UI panels.
 

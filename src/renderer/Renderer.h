@@ -7,6 +7,7 @@
 #include "vk/Buffer.h"
 #include "vk/ImmediateSubmit.h"
 #include "vk/Image.h"
+#include "renderer/RenderSettings.h"
 
 #include <array>
 #include <cassert>
@@ -16,6 +17,9 @@ namespace vsp {
 
 	class VulkanContext;
 	class Window;
+	class OrbitCamera;
+	class ImGuiLayer;
+	struct Transform;
 
 	constexpr uint32_t kMaxFramesInFlight = 2;
 	constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
@@ -40,15 +44,22 @@ namespace vsp {
 
 		void init(VulkanContext& ctx, Window& window);
 		void shutdown();
-		void drawFrame(double timeSeconds);
+		void drawFrame(double timeSeconds, const OrbitCamera& camera, const Transform& object,
+			const RenderSettings& settings, ImGuiLayer& ui);
+
+		RendererInfo info() const;                                          // for the stats panel (4.2)
+
+		VkFormat colorFormat() const { return m_swapchain.format(); }       // for ImGui (4.1)
+		uint32_t imageCount()  const { return m_swapchain.imageCount(); }
 
 	private:
 		void createFrames();
 		void destroyFrames();
 		void recreateSwapchain();
 
-		void recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, double timeSeconds, VkDescriptorSet frameSet);
-		void updateFrameUBO(FrameData& frame, double timeSeconds);
+		void recordCommands(VkCommandBuffer cmd, uint32_t imageIndex, VkDescriptorSet frameSet,
+			const Transform& object, const RenderSettings& settings, ImGuiLayer& ui);
+		void updateFrameUBO(FrameData& frame, double timeSeconds, const OrbitCamera& camera);
 		void createDescriptors();
 		void destroyDescriptors();
 
@@ -78,6 +89,7 @@ namespace vsp {
 		double					m_lastTime = 0.0f;
 		VkPipelineLayout		m_pipelineLayout = VK_NULL_HANDLE;   // what resources shaders get (nothing yet)
 		VkPipeline				m_meshPipeline = VK_NULL_HANDLE;
+		VkPipeline				m_wireframePipeline = VK_NULL_HANDLE;   // same shaders, edges only (4.2)
 
 		ImmediateSubmit			m_immediate;
 		AllocatedBuffer			m_vertexBuffer;

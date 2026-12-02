@@ -2,6 +2,11 @@
   "dependencies": [
     "glfw3",
     "glm",
-    "vulkan-memory-allocator"
+    "vulkan-memory-allocator",
+    "vulkan-utility-libraries",
+    {
+      "name": "imgui",
+      "features": [ "glfw-binding", "vulkan-binding" ]
+    }
   ]
 }

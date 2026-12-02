@@ -21,7 +21,9 @@ namespace {
 		return available[0];
 	}
 	// vsync on  -> FIFO (always supported, no tearing, cool laptop)
-	// vsync off -> MAILBOX, else IMMEDIATE, else FIFO
+	// vsync off -> IMMEDIATE, else MAILBOX, else FIFO
+	//              (IMMEDIATE first: in a window on Windows, MAILBOX often still runs at the
+	//               refresh rate, and "vsync off" is for seeing the real frame cost - lesson 4.2)
 	VkPresentModeKHR   choosePresentMode(const std::vector<VkPresentModeKHR>& available, bool vsync)
 	{
 		if (vsync) return VK_PRESENT_MODE_FIFO_KHR;
@@ -29,8 +31,8 @@ namespace {
 		auto has = [&](VkPresentModeKHR m) {
 			return std::find(available.begin(), available.end(), m) != available.end();
 			};
-		if (has(VK_PRESENT_MODE_MAILBOX_KHR))   return VK_PRESENT_MODE_MAILBOX_KHR;
 		if (has(VK_PRESENT_MODE_IMMEDIATE_KHR)) return VK_PRESENT_MODE_IMMEDIATE_KHR;
+		if (has(VK_PRESENT_MODE_MAILBOX_KHR))   return VK_PRESENT_MODE_MAILBOX_KHR;
 		return VK_PRESENT_MODE_FIFO_KHR;
 	}
 	// If the surface dictates a size, we must use it. Otherwise clamp the window's size.

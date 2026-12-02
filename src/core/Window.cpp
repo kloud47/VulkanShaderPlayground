@@ -40,6 +40,11 @@ vsp::Window::Window(const WindowDesc& desc)
 		if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
 			glfwSetWindowShouldClose(window, GLFW_TRUE);
 	});
+
+	glfwSetScrollCallback(m_window, [](GLFWwindow* w, double /*xoffest*/, double yoffset) {
+		auto* self = static_cast<Window*>(glfwGetWindowUserPointer(w));
+		self->m_scrollDelta += static_cast<float>(yoffset);
+	});
 }
 
 vsp::Window::~Window()
@@ -88,4 +93,11 @@ bool vsp::Window::consumeResizedFlag()
 void vsp::Window::setTitle(const std::string& title)
 {
 	glfwSetWindowTitle(m_window, title.c_str());
+}
+
+float vsp::Window::consumeScrollDelta()
+{
+	const float delta = m_scrollDelta;
+	m_scrollDelta = 0.0f;
+	return delta;
 }

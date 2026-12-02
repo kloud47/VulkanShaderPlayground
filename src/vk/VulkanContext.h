@@ -37,6 +37,7 @@ public:
 	VkQueue          graphicsQueue()       const { return m_graphicsQueue; }
 	uint32_t         graphicsQueueFamily() const { return m_graphicsFamily; }
 	VmaAllocator     allocator()           const { return m_allocator; }
+	const char*      gpuName()             const { return m_gpuProperties.deviceName; }   // 4.2
 
 private:
 	void createInstance(const VulkanContextDesc& desc);

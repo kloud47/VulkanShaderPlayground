@@ -33,11 +33,14 @@ public:
 	bool consumeResizedFlag();
 	void setTitle(const std::string& title);
 
+	float consumeScrollDelta();
+
 	GLFWwindow* handle() const { return m_window; }
 
 private:
 	GLFWwindow* m_window = nullptr;
 	bool		m_resized = false;
+	float		m_scrollDelta = 0.0f;
 };
 
 }
